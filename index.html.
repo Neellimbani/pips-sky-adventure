@@ -1,1 +1,174 @@
-
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Pip's Magical Sky Adventure</title>
+<style>
+:root{--ink:#24345b;--pink:#ff8fc7;--blue:#77d9ff;--gold:#ffd86b}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink);background:linear-gradient(#8fe4ff,#d8f6ff 55%,#fff1c9);min-height:100vh;display:flex;justify-content:center;align-items:center;padding:14px}
+.game{width:min(960px,100%);background:#ffffffd9;border:4px solid white;border-radius:28px;padding:14px;box-shadow:0 18px 50px #4775a333}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:4px 8px 12px}
+h1{font-size:clamp(20px,4vw,32px);margin:0;color:#6753ba}
+.stats{display:flex;gap:8px;flex-wrap:wrap}
+.pill{background:#f2edff;border-radius:999px;padding:7px 13px;font-weight:800}
+canvas{display:block;width:100%;aspect-ratio:16/9;border-radius:20px;background:#9ce8ff;border:3px solid white;touch-action:none}
+.below{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 6px 2px}
+.instructions{font-size:14px;line-height:1.45;max-width:560px}
+button{border:0;border-radius:15px;background:#8068df;color:white;font-weight:800;padding:12px 18px;font-size:15px;cursor:pointer;box-shadow:0 4px 0 #5d49b4}
+button:active{transform:translateY(2px);box-shadow:0 2px 0 #5d49b4}
+.controls{display:none;justify-content:center;align-items:center;gap:12px;padding:12px 0 2px;touch-action:none}
+.pad{display:grid;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(2,48px);gap:5px}
+.pad button{padding:0;font-size:22px;background:#70bce9;box-shadow:0 3px 0 #438cb9;touch-action:none}
+.pad .up{grid-column:2}.pad .left{grid-column:1;grid-row:2}.pad .down{grid-column:2;grid-row:2}.pad .right{grid-column:3;grid-row:2}
+@media(pointer:coarse){.controls{display:flex}}
+.overlay{position:fixed;inset:0;background:#27345c77;display:flex;align-items:center;justify-content:center;padding:20px}
+.panel{background:white;border-radius:25px;padding:26px;max-width:430px;text-align:center;box-shadow:0 15px 45px #26345b55}
+.panel h2{color:#7159c7;font-size:28px;margin:0 0 8px}
+.panel p{line-height:1.5}
+.hidden{display:none}
+.small{font-size:12px;color:#5f6e91}
+</style>
+</head>
+<body>
+<div class="game">
+<header>
+<h1>☁️ Pip's Magical Sky Adventure</h1>
+<div class="stats"><div class="pill" id="stars">⭐ Stars: 0</div><div class="pill" id="letters">✉️ Letters: 0/8</div><div class="pill" id="lives">💗 Hearts: 3</div></div>
+</header>
+<canvas id="game" width="960" height="540" aria-label="Pip's Magical Sky Adventure game"></canvas>
+<div class="below">
+<div class="instructions"><b>Mission:</b> Collect 8 sky letters and as many stars as you can. Avoid sleepy clouds!<br><b>PC:</b> Arrow keys or WASD. <b>Mobile:</b> Use the arrow buttons below.</div>
+<button id="restart">↻ Restart game</button>
+</div>
+<div class="controls" aria-label="Touch controls">
+<div class="pad">
+<button class="up" data-dir="up">▲</button><button class="left" data-dir="left">◀</button><button class="down" data-dir="down">▼</button><button class="right" data-dir="right">▶</button>
+</div>
+</div>
+<p class="small" style="text-align:center;margin:8px 0 0">A little sky adventure made for curious explorers ✨</p>
+</div>
+<div class="overlay" id="intro">
+<div class="panel"><div style="font-size:54px">🧚‍♂️☁️🌙</div><h2>Ready, Sky Explorer?</h2><p>Choose your adventure! Collect letters, gather stars and dodge the sleepy clouds.</p>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0">
+<button class="mode" data-mode="easy" style="background:#63bd91">Easy 🌱</button>
+<button class="mode" data-mode="medium" style="background:#e9a84b">Medium ⭐</button>
+<button class="mode" data-mode="hard" style="background:#e87979">Hard 🔥</button>
+<button class="mode" data-mode="infinite" style="background:#6d8fe8">Infinite ♾️</button>
+</div>
+<p id="modeHelp"><b>Easy:</b> gentle clouds, slower movement and 8 letters to deliver.</p>
+<p><b>Move:</b> Arrow keys / WASD or the touch arrows.</p><button id="start">Let's fly! ✨</button></div>
+</div>
+<div class="overlay hidden" id="finish">
+<div class="panel"><div style="font-size:54px" id="finishEmoji">🏆</div><h2 id="finishTitle">Sky Mail Delivered!</h2><p id="finishText">You helped Pip deliver every letter!</p><button id="again">Play again</button></div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const W=960,H=540;
+const ui={stars:document.getElementById('stars'),letters:document.getElementById('letters'),lives:document.getElementById('lives'),intro:document.getElementById('intro'),finish:document.getElementById('finish')};
+let keys={},touch={},pip,stars,letters,clouds,score,letterCount,hearts,running,ended,frame,particles;
+let mode='easy', targetLetters=8, cloudCount=4, cloudSpeed=1, starCount=15, infiniteLevel=1, nextLetterAt=0;
+const rand=(a,b)=>Math.random()*(b-a)+a;
+function makeItem(type){return {x:rand(65,W-65),y:rand(75,H-70),r:type==='letter'?17:12,phase:rand(0,6.28),type};}
+function reset(){
+const settings={
+easy:{speed:3.5,clouds:3,cloudSpeed:.75,hearts:5,stars:18},
+medium:{speed:3.9,clouds:5,cloudSpeed:1.25,hearts:3,stars:15},
+hard:{speed:4.3,clouds:7,cloudSpeed:1.9,hearts:2,stars:12},
+infinite:{speed:4,clouds:4,cloudSpeed:1.15,hearts:3,stars:18}
+}[mode];
+pip={x:105,y:270,r:22,speed:settings.speed,inv:0};
+cloudCount=settings.clouds;cloudSpeed=settings.cloudSpeed;starCount=settings.stars;
+stars=Array.from({length:starCount},()=>makeItem('star'));
+targetLetters=mode==='infinite'?Infinity:8;
+letters=Array.from({length:mode==='infinite'?5:8},()=>makeItem('letter'));
+clouds=Array.from({length:cloudCount},()=>({x:rand(180,W-80),y:rand(70,H-60),r:27+rand(0,8),vx:(Math.random()<.5?-1:1)*rand(.7,1.2)*cloudSpeed,vy:rand(.3,.8)*cloudSpeed,phase:rand(0,6)}));
+score=0;letterCount=0;hearts=settings.hearts;frame=0;particles=[];ended=false;running=true;infiniteLevel=1;nextLetterAt=0;updateUI();
+}
+function updateUI(){
+ui.stars.textContent='⭐ Stars: '+score;
+ui.letters.textContent=mode==='infinite'?'✉️ Letters: '+letterCount+' · Level '+infiniteLevel:'✉️ Letters: '+letterCount+'/8';
+ui.lives.textContent='💗 Hearts: '+hearts;
+}
+function drawBackground(){
+let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#7edbff');g.addColorStop(1,'#e7faff');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+for(let i=0;i<9;i++){let x=(i*137-frame*.18)%(W+180)-80,y=55+(i*71)%380;drawCloud(x,y,.65,.7,'#ffffffaa')}
+ctx.fillStyle='#fff7c4';ctx.beginPath();ctx.arc(835,95,42,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#ffe79a';ctx.beginPath();ctx.arc(835,95,31,0,Math.PI*2);ctx.fill();
+for(let i=0;i<25;i++){let x=(i*83+frame*.3)%W,y=(i*47)%H;ctx.fillStyle='#ffffffaa';ctx.beginPath();ctx.arc(x,y,1.8+(i%3),0,Math.PI*2);ctx.fill()}
+ctx.fillStyle='#9be8c0';ctx.beginPath();ctx.moveTo(0,480);for(let x=0;x<=W;x+=40)ctx.lineTo(x,470+Math.sin(x*.018)*18);ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.fill();
+}
+function drawCloud(x,y,s=1,a=1,color='white'){
+ctx.save();ctx.globalAlpha=a;ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,24*s,0,Math.PI*2);ctx.arc(x+22*s,y-12*s,26*s,0,Math.PI*2);ctx.arc(x+48*s,y,22*s,0,Math.PI*2);ctx.arc(x+25*s,y+10*s,23*s,0,Math.PI*2);ctx.fill();ctx.restore();
+}
+function drawPip(){
+ctx.save();ctx.translate(pip.x,pip.y);
+if(pip.inv>0&&Math.floor(frame/5)%2===0)ctx.globalAlpha=.4;
+ctx.fillStyle='#7c5ce5';ctx.beginPath();ctx.ellipse(0,9,19,18,0,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#ffcf9d';ctx.beginPath();ctx.arc(0,-10,17,0,Math.PI*2);ctx.fill();
+ctx.fillStyle='#6846a8';ctx.beginPath();ctx.arc(-2,-19,17,Math.PI,Math.PI*2);ctx.fill();ctx.fillRect(-17,-20,30,8);
+ctx.fillStyle='#25375b';ctx.beginPath();ctx.arc(-6,-10,2.5,0,Math.PI*2);ctx.arc(7,-10,2.5,0,Math.PI*2);ctx.fill();
+ctx.strokeStyle='#d8798c';ctx.lineWidth=2;ctx.beginPath();ctx.arc(1,-4,5,.1,Math.PI-.1);ctx.stroke();
+ctx.fillStyle='#ff9ac9';ctx.beginPath();ctx.ellipse(-23,3,12,6,-.4,0,Math.PI*2);ctx.ellipse(23,3,12,6,.4,0,Math.PI*2);ctx.fill();
+ctx.restore();
+}
+function drawItem(it){
+let bob=Math.sin(frame*.07+it.phase)*5;
+ctx.save();ctx.translate(it.x,it.y+bob);
+if(it.type==='star'){ctx.rotate(frame*.012);ctx.fillStyle='#ffcf42';ctx.strokeStyle='#fff5b7';ctx.lineWidth=3;ctx.beginPath();for(let i=0;i<10;i++){let a=-Math.PI/2+i*Math.PI/5,r=i%2?8:18;ctx.lineTo(Math.cos(a)*r,Math.sin(a)*r)}ctx.closePath();ctx.fill();ctx.stroke();}
+else{ctx.fillStyle='#fff7dc';ctx.strokeStyle='#e8a6cb';ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(-13,-16,26,32,5);ctx.fill();ctx.stroke();ctx.fillStyle='#ed8cbd';ctx.font='bold 17px sans-serif';ctx.textAlign='center';ctx.fillText('✉',0,6);}
+ctx.restore();
+}
+function drawCloudEnemy(c){drawCloud(c.x,c.y+Math.sin(frame*.04+c.phase)*5,1,1,'#b6b9d9');ctx.fillStyle='#4f5681';ctx.beginPath();ctx.arc(c.x-8,c.y-2,2.8,0,6.28);ctx.arc(c.x+8,c.y-2,2.8,0,6.28);ctx.fill();ctx.strokeStyle='#4f5681';ctx.lineWidth=2;ctx.beginPath();ctx.arc(c.x,c.y+7,5,0,Math.PI);ctx.stroke();}
+function drawMailbox(){ctx.save();ctx.translate(865,440);ctx.fillStyle='#9b6a4e';ctx.fillRect(-5,10,10,60);ctx.fillStyle='#ff8f9e';ctx.beginPath();ctx.roundRect(-35,-20,70,45,9);ctx.fill();ctx.fillStyle='#fff1f2';ctx.fillRect(-24,-9,48,23);ctx.fillStyle='#df637d';ctx.font='bold 18px sans-serif';ctx.textAlign='center';ctx.fillText('MAIL',0,8);ctx.fillStyle='#ffcf42';ctx.fillRect(23,-37,6,25);ctx.beginPath();ctx.arc(26,-40,8,0,6.28);ctx.fill();ctx.restore();}
+function burst(x,y,color){for(let i=0;i<9;i++)particles.push({x,y,vx:rand(-2.5,2.5),vy:rand(-3,1),life:30,color});}
+function update(){
+if(!running||ended)return;frame++;
+let dx=0,dy=0;
+if(keys.ArrowLeft||keys.a||touch.left)dx--;if(keys.ArrowRight||keys.d||touch.right)dx++;
+if(keys.ArrowUp||keys.w||touch.up)dy--;if(keys.ArrowDown||keys.s||touch.down)dy++;
+if(dx&&dy){dx*=.707;dy*=.707}
+pip.x=Math.max(25,Math.min(W-25,pip.x+dx*pip.speed));pip.y=Math.max(35,Math.min(H-35,pip.y+dy*pip.speed));
+if(pip.inv>0)pip.inv--;
+for(const c of clouds){c.x+=c.vx;c.y+=c.vy*Math.sin(frame*.025+c.phase);if(c.x<35||c.x>W-35)c.vx*=-1;if(c.y<45||c.y>H-45)c.vy*=-1;}
+for(let i=stars.length-1;i>=0;i--){let it=stars[i];if(Math.hypot(pip.x-it.x,pip.y-it.y)<pip.r+it.r){score++;burst(it.x,it.y,'#ffd34f');stars.splice(i,1);stars.push(makeItem('star'));updateUI();}}
+for(let i=letters.length-1;i>=0;i--){let it=letters[i];if(Math.hypot(pip.x-it.x,pip.y-it.y)<pip.r+it.r){letterCount++;burst(it.x,it.y,'#ff9ac9');letters.splice(i,1);
+if(mode==='infinite'&&letters.length===0){infiniteLevel++;clouds.push({x:rand(180,W-80),y:rand(70,H-60),r:28,vx:(Math.random()<.5?-1:1)*rand(1,1.4)*cloudSpeed,vy:rand(.3,.8)*cloudSpeed,phase:rand(0,6)});cloudSpeed+=.12;clouds.forEach(c=>{c.vx*=1.08;c.vy*=1.08;});letters=Array.from({length:5},()=>makeItem('letter'));}
+updateUI();}}
+for(const c of clouds){if(pip.inv===0&&Math.hypot(pip.x-c.x,pip.y-c.y)<pip.r+c.r*.72){hearts--;pip.inv=90;burst(pip.x,pip.y,'#ff8eae');updateUI();if(hearts<=0){end(false);return;}}}
+if(mode!=='infinite'&&letterCount>=8&&Math.hypot(pip.x-865,pip.y-440)<75){end(true);return;}
+for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.08;p.life--;if(p.life<=0)particles.splice(i,1);}
+}
+function render(){
+drawBackground();drawMailbox();stars.forEach(drawItem);letters.forEach(drawItem);clouds.forEach(drawCloudEnemy);
+particles.forEach(p=>{ctx.globalAlpha=p.life/30;ctx.fillStyle=p.color;ctx.fillRect(p.x,p.y,5,5);ctx.globalAlpha=1;});
+drawPip();
+if(mode==='infinite'){ctx.fillStyle='#554b87';ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.fillText('INFINITE SKY · Level '+infiniteLevel+' · Keep collecting letters!',W/2,40);}
+else if(letterCount>=8){ctx.fillStyle='#554b87';ctx.font='bold 20px system-ui';ctx.textAlign='center';ctx.fillText('The Moon Mailbox is ready! Find it →',W/2,40);}
+}
+function loop(){update();render();requestAnimationFrame(loop);}
+function end(win){ended=true;running=false;document.getElementById('finishEmoji').textContent=win?'🌙🏆✨':'💫';document.getElementById('finishTitle').textContent=win?'Sky Mail Delivered!':'Try Another Flight!';document.getElementById('finishText').textContent=win?`Amazing! You delivered all 8 letters and collected ${score} stars. Pip says thank you!`:'The sleepy clouds got the better of Pip this time. Give it another go!';ui.finish.classList.remove('hidden');}
+function start(){reset();ui.intro.classList.add('hidden');ui.finish.classList.add('hidden');}
+document.addEventListener('keydown',e=>{let k=e.key.length===1?e.key.toLowerCase():e.key;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys[k]=true;if(e.key==='Enter'&&!ui.intro.classList.contains('hidden'))start();});
+document.addEventListener('keyup',e=>{let k=e.key.length===1?e.key.toLowerCase():e.key;keys[k]=false;});
+document.querySelectorAll('[data-dir]').forEach(b=>{let d=b.dataset.dir;const on=e=>{e.preventDefault();touch[d]=true;};const off=e=>{e.preventDefault();touch[d]=false;};b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointerleave',off);b.addEventListener('pointercancel',off);});
+document.querySelectorAll('.mode').forEach(b=>b.addEventListener('click',()=>{
+mode=b.dataset.mode;
+document.querySelectorAll('.mode').forEach(x=>x.style.outline=x===b?'4px solid #26345b':'none');
+const descriptions={
+easy:'<b>Easy:</b> 5 hearts, fewer slower clouds and a relaxed flight.',
+medium:'<b>Medium:</b> 3 hearts and a busier sky. A balanced challenge.',
+hard:'<b>Hard:</b> 2 hearts, more fast clouds and fewer bonus stars.',
+infinite:'<b>Infinite:</b> no finish line! Each set of 5 letters advances the level and makes the sky trickier.'
+};
+document.getElementById('modeHelp').innerHTML=descriptions[mode];
+}));
+document.querySelector('.mode[data-mode="easy"]').click();
+document.getElementById('start').onclick=start;document.getElementById('restart').onclick=start;document.getElementById('again').onclick=start;
+reset();running=false;loop();
+})();
+</script>
+</body>
+</html>
